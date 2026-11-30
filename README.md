@@ -254,9 +254,12 @@ $ systemctl status claudius@claudius-maximus
 ```
 
 `WatchdogSec=180` goes with it. The heartbeat thread answers the watchdog
-independently of the sweep loop — a long run and a spent window are allowed to
-block for hours and must never be restarted for it. What the watchdog catches is
-a process that is still there with nobody home. `HEARTBEAT_INTERVAL=0` silences
+from outside the sweep loop, but only while `/healthz` would answer `200` (or
+while the device flow waits on you): a long run and a spent window are allowed
+to block for hours and must never be restarted for it, while a loop that has
+stopped moving, say on a GitHub call that never returns, stops being answered
+and is restarted by `Restart=always` about three minutes after the grace runs
+out. `HEARTBEAT_INTERVAL=0` silences
 the per-minute journal line without silencing the pings; the one-off line about
 a run gone quiet carries on until `STALL_AFTER=0` turns that off too.
 
@@ -305,7 +308,8 @@ the watchdog nor `ps` can see. It asks what the worker moved to last rather than
 when a sweep last *finished*, because the sweep that would prove the loop is
 turning is the one still running. The grace therefore assumes every step between
 runs is shorter than it; the first clone of a very large repo is the one that may
-not be, so raise `POLL_INTERVAL` on such a box or expect a `503` while it lands.
+not be, so raise `POLL_INTERVAL` on such a box, or the watchdog restarts the
+worker mid-clone, every time.
 
 A shut window is not an excuse of its own: `claude` is what waits one out, so it
 always comes with a run in flight. One left standing alone is a run that died
@@ -458,8 +462,8 @@ warnings`, `cargo build --workspace` and `cargo test --workspace` on every PR.
 - **Mattermost messages are controlled text** (no issue titles), so nothing
   richer than a fixed line per transition is posted.
 - **Usage-window detection is a best guess, and only ever a report.**
-- **The systemd watchdog proves liveness, not progress.** `/healthz` is what
-  notices a worker that has stopped moving.
+- **The systemd watchdog follows `/healthz`, not progress.** A worker that has
+  stopped moving is restarted; a run that is merely slow is left alone.
 - **The status page is a window onto a running process, not a history.** The
   register lives in memory, like the backoff counters and for the same reason:
   GitHub holds the state that matters. Scrape `/metrics` to keep history.

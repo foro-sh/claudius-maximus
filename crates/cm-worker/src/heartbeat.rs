@@ -15,8 +15,9 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::httpd::{grace_for, healthy};
 use crate::notify::Notifier;
-use crate::status::{Level, Snapshot, Status, human};
+use crate::status::{Level, Snapshot, Stage, Status, human};
 use crate::systemd::Systemd;
 use crate::worker::stall_key;
 
@@ -84,7 +85,9 @@ impl Heartbeat {
     /// one so that every rule below is testable without a clock.
     fn tick(&self, snapshot: &Snapshot, beat: &mut Beat) {
         self.systemd.status(&snapshot.line());
-        self.systemd.ping();
+        if answers_watchdog(snapshot) {
+            self.systemd.ping();
+        }
 
         // Silence is the point. A resting worker between sweeps is not news
         // once a minute; a run in flight, or a window being waited out, is
@@ -159,11 +162,25 @@ impl Heartbeat {
     }
 }
 
+/// Whether this beat should answer the systemd watchdog.
+///
+/// Only while `/healthz` would say the worker is still moving. Pinging
+/// regardless proved nothing but that this thread was alive, and a sweep loop
+/// stuck on one GitHub socket was answered for over six days
+/// (foro-sh/claudius-maximus#30). Withholding the ping hands the stopped
+/// worker to `Restart=always`. The device flow is the one stage excused on top
+/// of that: it waits on a human for as long as GitHub honors the code, which
+/// may outlast the grace, and a restart would throw the code away.
+fn answers_watchdog(snapshot: &Snapshot) -> bool {
+    snapshot.activity.stage == Stage::Authorizing
+        || healthy(snapshot, grace_for(snapshot.poll_interval))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::config::Config;
-    use crate::status::{Activity, Stage};
+    use crate::status::Activity;
 
     fn heartbeat(status: Arc<Status>) -> Heartbeat {
         Heartbeat {
@@ -186,6 +203,32 @@ mod tests {
 
         heartbeat.tick(&status.snapshot(), &mut beat);
         assert_eq!(beat.last_logged, None, "nothing to say between sweeps");
+    }
+
+    #[test]
+    fn a_stopped_worker_goes_unanswered() {
+        let status = Status::new(&Config::sample());
+        let mut snapshot = status.snapshot();
+        let stuck = grace_for(snapshot.poll_interval) + Duration::from_secs(1);
+
+        snapshot.activity = Activity::bare(Stage::Sweeping);
+        snapshot.activity_for = Duration::from_secs(30);
+        assert!(answers_watchdog(&snapshot), "moved 30 seconds ago");
+
+        snapshot.activity_for = stuck;
+        assert!(
+            !answers_watchdog(&snapshot),
+            "sweeping past the grace with no run in flight: hung, let systemd restart it"
+        );
+
+        snapshot.activity = Activity::run(Stage::Implementing, "foro-sh/foro#7", "sonnet");
+        assert!(answers_watchdog(&snapshot), "a long run is not a hang");
+
+        snapshot.activity = Activity::bare(Stage::Authorizing);
+        assert!(
+            answers_watchdog(&snapshot),
+            "waiting on a human to authorize must not cost them the code"
+        );
     }
 
     #[test]
