@@ -1,3 +1,10 @@
+## [0.10.1](https://github.com/foro-sh/claudius-maximus/compare/v0.10.0...v0.10.1) (2026-11-30)
+
+### Bug Fixes
+
+* **github:** time out stalled GitHub requests ([78f2bb2](https://github.com/foro-sh/claudius-maximus/commit/78f2bb25aabffd4c7383b66c6e7deba46392ff6e)), closes [#30](https://github.com/foro-sh/claudius-maximus/issues/30)
+* **worker:** stop answering the watchdog once the loop has stopped ([648fcf7](https://github.com/foro-sh/claudius-maximus/commit/648fcf757f787af061a2c69cdca1a414ce7f3cab)), closes [#30](https://github.com/foro-sh/claudius-maximus/issues/30)
+
 ## [0.10.0](https://github.com/foro-sh/claudius-maximus/compare/v0.9.0...v0.10.0) (2026-10-30)
 
 ### Features
