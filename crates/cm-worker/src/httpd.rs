@@ -199,9 +199,9 @@ pub fn respond(target: &str, snapshot: &Snapshot) -> Response {
 ///
 /// Deliberately not "is it making progress": a `claude` run may legitimately
 /// take hours, and the spent usage window it may be waiting out inside takes
-/// five. What this catches is the case nothing else does, including the
-/// systemd watchdog, which sees a process that is alive and pinging: a worker
-/// that has stopped.
+/// five. What this catches is a worker that has stopped, which a live process
+/// cannot show by itself; the systemd watchdog is answered only while this
+/// holds, so it is also what gets a stopped worker restarted.
 ///
 /// So: a run in flight, or an activity that changed within the grace. A sweep
 /// is a long stretch of short activities - a run ends, the PR is pushed, the

@@ -9,10 +9,11 @@
 //! carries the same line the journal heartbeat writes.
 //!
 //! The watchdog is the other half: systemd kills and restarts a worker whose
-//! pings stop. That is a liveness check on the *process*, not on the backlog -
-//! the pings come from the heartbeat thread, which keeps beating while a run
-//! blocks for hours, because that run is allowed to. What it catches is the
-//! process that is still there but no longer anybody home.
+//! pings stop. The pings come from the heartbeat thread, which keeps beating
+//! while a run blocks for hours, because that run is allowed to, and stops
+//! beating when `/healthz` would say the worker has stopped moving. What it
+//! catches is the process that is still there but no longer anybody home,
+//! including the sweep loop parked on a socket that will never answer.
 //!
 //! No `libsystemd`: the protocol is newline-separated `KEY=value` in a
 //! datagram, and a dependency for that would be sillier than the thirty lines
