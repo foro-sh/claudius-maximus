@@ -20,6 +20,27 @@ const GITHUB_WEB: &str = "https://github.com";
 /// and comments, and push over HTTPS with the same token.
 const SCOPES: [&str; 1] = ["repo"];
 
+/// `octocrab` waits forever by default, and one half-dead connection then
+/// hangs the whole sweep loop: foro-sh/claudius-maximus#30 sat on a single
+/// socket to api.github.com for six days. These turn that into an error the
+/// sweep already knows how to shrug off. The read timeout is per read, not per
+/// response, so a slow page still arrives as long as bytes keep coming.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+const IO_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// An `Octocrab` builder with the timeouts above, which every client here starts from.
+fn builder() -> octocrab::OctocrabBuilder<
+    octocrab::NoSvc,
+    octocrab::DefaultOctocrabBuilderConfig,
+    octocrab::NoAuth,
+    octocrab::NotLayerReady,
+> {
+    Octocrab::builder()
+        .set_connect_timeout(Some(CONNECT_TIMEOUT))
+        .set_read_timeout(Some(IO_TIMEOUT))
+        .set_write_timeout(Some(IO_TIMEOUT))
+}
+
 pub struct OctocrabGithubClient {
     crab: Octocrab,
     token: String,
@@ -82,7 +103,7 @@ impl OctocrabGithubClient {
     /// failure stays an `Err`, so a flaky API never gets reported as a
     /// rejected token.
     async fn authenticated(api_uri: &str, token: String) -> anyhow::Result<Option<Self>> {
-        let crab = Octocrab::builder()
+        let crab = builder()
             .base_uri(api_uri)
             .context("invalid GitHub API base URI")?
             .user_access_token(token.clone())
@@ -397,7 +418,7 @@ async fn device_flow(client_id: &str, web_uri: &str) -> anyhow::Result<String> {
     let client_id = SecretString::from(client_id.to_owned());
 
     // Device flow is served by the website, and only speaks JSON if asked.
-    let login = Octocrab::builder()
+    let login = builder()
         .base_uri(web_uri)
         .context("invalid GitHub base URI")?
         .add_header(ACCEPT, "application/json".to_owned())
